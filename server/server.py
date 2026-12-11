@@ -3,7 +3,6 @@
 
 On Vercel the same app (app.py) runs as a serverless function.
 Settings (environment variables):
-  TEAM_KEY      key the plugin sends with reports (give it to your team)
   ADMIN_KEY     key to open the dashboard (keep it to yourself)
   DATABASE_URL  Postgres URL (optional; without it a SQLite file is used)
   DB_PATH       SQLite file (default server/usage.db)
@@ -24,8 +23,8 @@ class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
 
 
 def main():
-    if not core.TEAM_KEY or not core.ADMIN_KEY:
-        sys.exit("Set TEAM_KEY and ADMIN_KEY environment variables first (see README).")
+    if not core.ADMIN_KEY:
+        sys.exit("Set the ADMIN_KEY environment variable first: it is the dashboard password.")
     core.db()
     host, port = os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8787"))
     where = "Postgres" if core.PG_URL else core.DB_PATH

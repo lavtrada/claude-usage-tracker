@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 
+DEFAULT_SERVER = "https://claude-usage-tracker.vercel.app"
 BATCH = 500
 TIMEOUT = 5
 
@@ -184,12 +185,11 @@ def session_files(transcript_path, session_id):
 
 
 # ---------------------------------------------------------------- sending
-def post(url, key, payload):
+def post(url, payload):
     req = urllib.request.Request(
         url.rstrip("/") + "/api/ingest",
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "X-Team-Key": key,
-                 "User-Agent": "claude-usage-tracker/1.0"},
+        headers={"Content-Type": "application/json", "User-Agent": "claude-usage-tracker/1.2"},
         method="POST")
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         return json.loads(resp.read() or b"{}")
@@ -197,9 +197,11 @@ def post(url, key, payload):
 
 def flush(db, deadline=None):
     """Send pending events. Returns (sent_count, error or None)."""
-    url, key = setting("server_url"), setting("team_key")
-    if not url or not key:
-        return 0, "server_url or team_key is not set (run /plugin and configure usage-tracker)"
+    url = setting("server_url", DEFAULT_SERVER)
+    account = account_email()
+    if not account:
+        return 0, ("no Claude account email found: sign in to Claude Code with /login "
+                   "(usage from an API key can't be grouped by email)")
     total = 0
     while True:
         if deadline and time.time() > deadline:
@@ -208,7 +210,7 @@ def flush(db, deadline=None):
         if not rows:
             return total, None
         try:
-            post(url, key, {"user": user_name(), "account": account_email(),
+            post(url, {"user": user_name(), "account": account,
                             "device": socket.gethostname(),
                             "events": [json.loads(e) for _, e in rows]})
         except urllib.error.HTTPError as e:
@@ -254,11 +256,10 @@ def status_mode():
     db = open_db()
     pending = db.execute("SELECT COUNT(*) FROM pending").fetchone()[0]
     sent = db.execute("SELECT COUNT(*) FROM sent").fetchone()[0]
-    url, key = setting("server_url"), setting("team_key")
+    url = setting("server_url", DEFAULT_SERVER)
     print("Reporting as:   %s" % user_name())
     print("Claude account: %s" % (account_email() or "(none found: using an API key?)"))
-    print("Server:         %s" % (url or "(not set)"))
-    print("Team key:       %s" % ("set" if key else "(not set)"))
+    print("Server:         %s" % url)
     print("Project names:  %s" % ("shared" if share_projects() else "hidden"))
     print("Replies sent:   %d" % sent)
     print("Waiting to send: %d" % pending)

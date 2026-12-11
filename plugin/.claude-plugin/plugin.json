@@ -1,10 +1,18 @@
 {
   "name": "usage-tracker",
-  "description": "Reports your Claude Code token usage (numbers only, never prompts or code) to your team's usage dashboard.",
-  "version": "1.1.0",
-  "author": { "name": "lavtrada" },
+  "description": "Reports your Claude Code token usage (numbers only, never prompts or code), grouped by your Claude account email, to your team's usage dashboard.",
+  "version": "1.2.0",
+  "author": {
+    "name": "lavtrada"
+  },
   "license": "MIT",
-  "keywords": ["usage", "tokens", "team", "dashboard", "analytics"],
+  "keywords": [
+    "usage",
+    "tokens",
+    "team",
+    "dashboard",
+    "analytics"
+  ],
   "userConfig": {
     "user_name": {
       "type": "string",
@@ -15,15 +23,8 @@
     "server_url": {
       "type": "string",
       "title": "Dashboard server URL",
-      "description": "The URL your team admin gave you, e.g. https://claude-usage.example.com",
-      "default": ""
-    },
-    "team_key": {
-      "type": "string",
-      "title": "Team key",
-      "description": "The team key your admin gave you.",
-      "sensitive": true,
-      "default": ""
+      "description": "Leave as is unless your admin runs their own server.",
+      "default": "https://claude-usage-tracker.vercel.app"
     },
     "share_project_names": {
       "type": "boolean",

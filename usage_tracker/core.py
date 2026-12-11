@@ -11,7 +11,6 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TEAM_KEY = os.environ.get("TEAM_KEY", "")
 ADMIN_KEY = os.environ.get("ADMIN_KEY", "")
 PG_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
 DB_PATH = os.environ.get("DB_PATH", os.path.join(ROOT, "server", "usage.db"))
@@ -156,6 +155,7 @@ def reset_connection():
 
 
 # ---------------------------------------------------------------- ingest
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 
 
@@ -201,6 +201,8 @@ def ingest(body):
         return None
     now = datetime.now(timezone.utc).isoformat()
     account = str(body.get("account") or "").strip().lower()[:254]
+    if not EMAIL_RE.match(account):
+        return None
     device = str(body.get("device") or "").strip()[:80]
     rows = [e for e in (clean_event(r, user, now, account, device) for r in events) if e]
     return {"accepted": db().insert_events(rows), "received": len(events)}
@@ -290,10 +292,6 @@ def handle(method, path, query, headers, body):
     if path == "/api/ingest":
         if method != "POST":
             return 405, {"error": "use POST"}, None
-        if not TEAM_KEY:
-            return 500, {"error": "TEAM_KEY is not configured on the server"}, None
-        if not key_ok(headers.get("x-team-key"), TEAM_KEY):
-            return 401, {"error": "wrong team key"}, None
         if not body or len(body) > MAX_BODY:
             return 413, {"error": "body too large or empty"}, None
         try:
@@ -302,7 +300,7 @@ def handle(method, path, query, headers, body):
             return 400, {"error": "invalid JSON"}, None
         result = _with_retry(lambda: ingest(data))
         if result is None:
-            return 400, {"error": "expected {user, events: [...]}"}, None
+            return 400, {"error": "expected {user, account: <Claude account email>, events: [...]}"}, None
         return 200, result, None
     if path == "/api/summary" and method == "GET":
         if not ADMIN_KEY:

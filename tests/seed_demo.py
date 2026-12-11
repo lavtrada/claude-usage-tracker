@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Send fake usage for 4 demo people to a server, to try the dashboard.
-Usage: python3 tests/seed_demo.py http://127.0.0.1:8787 TEAM_KEY
+Usage: python3 tests/seed_demo.py http://127.0.0.1:8787
 """
 import json, random, sys, urllib.request
 from datetime import datetime, timedelta, timezone
 
-url, key = sys.argv[1].rstrip("/"), sys.argv[2]
+url = sys.argv[1].rstrip("/")
 random.seed(7)
 people = {"Aarav": 1.6, "Diya": 0.9, "Kabir": 0.5, "Meera": 0.25}
 # Aarav, Diya and Kabir share one Claude login; Meera has her own.
@@ -34,5 +34,5 @@ for person, scale in people.items():
         req = urllib.request.Request(url + "/api/ingest", method="POST",
             data=json.dumps({"user": person, "account": accounts[person], "device": person.lower() + "-laptop",
                              "events": events[i:i + 1000]}).encode(),
-            headers={"Content-Type": "application/json", "X-Team-Key": key})
+            headers={"Content-Type": "application/json"})
         print(person, urllib.request.urlopen(req).read().decode())

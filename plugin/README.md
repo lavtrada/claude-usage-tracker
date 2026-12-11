@@ -22,8 +22,8 @@ folder (you can turn that off).
    The dashboard is `public/index.html`; the API is one Python app (`app.py` + `usage_tracker/`).
 2. In the project, open **Storage → Create Database → Neon (Postgres)** and connect it.
    This sets `DATABASE_URL` for you. Vercel can't store a SQLite file, so a database is required.
-3. Under **Settings → Environment Variables**, add `TEAM_KEY` and `ADMIN_KEY`, then redeploy.
-   You can make each key with: `python3 -c "import secrets;print(secrets.token_urlsafe(24))"`
+3. Under **Settings → Environment Variables**, add `ADMIN_KEY` (the dashboard password), then redeploy.
+   You can make one with: `python3 -c "import secrets;print(secrets.token_urlsafe(24))"`
 4. Open `https://<your-project>.vercel.app`. Sign in with the **Claude account email**
    your team shares and the `ADMIN_KEY` as the password. You'll see everyone using that
    account, one card each. Leave the email empty to see all accounts, or switch accounts
@@ -32,34 +32,37 @@ folder (you can turn that off).
 ### Option B: your own computer, a VPS, or Docker
 
 ```bash
-export TEAM_KEY=... ADMIN_KEY=...
+export ADMIN_KEY=...                # dashboard password
 python3 server/server.py            # SQLite file, nothing to install; http://localhost:8787
-# or: docker build -f server/Dockerfile -t usage-tracker . && docker run -p 8787:8787 -v usage:/data -e TEAM_KEY -e ADMIN_KEY usage-tracker
+# or: docker build -f server/Dockerfile -t usage-tracker . && docker run -p 8787:8787 -v usage:/data -e ADMIN_KEY usage-tracker
 ```
 
 Set `DATABASE_URL` to use Postgres instead of the SQLite file (`pip install -r requirements.txt`).
 
-## 2. Install the plugin (each teammate)
+## 2. Install the plugin (each person)
 
-Push this repo to GitHub, then each person runs this in Claude Code:
+Each person runs these in a terminal:
 
 ```
-/plugin marketplace add <your-github-user>/claude-usage-tracker
-/plugin install usage-tracker@claude-usage-tracker
+claude plugin marketplace add lavtrada/claude-usage-tracker
+claude plugin install usage-tracker@claude-usage-tracker --scope user
 ```
 
-Claude Code asks for the plugin's settings when it's installed. To change them later, open `/plugin` and choose usage-tracker:
+Then they restart Claude Code. Nothing else is needed: usage is grouped by the Claude
+account email they're signed in to, and the plugin already points at
+`https://claude-usage-tracker.vercel.app`.
 
-| Setting | Value |
-|---|---|
-| Your name | how you appear on the dashboard (empty = git `user.name`) |
-| Dashboard server URL | your server, e.g. `https://claude-usage.example.com` |
-| Team key | the `TEAM_KEY` |
-| Share project folder names | on/off |
+Optional: set a display name, otherwise their git `user.name` is used:
 
-Then:
+```
+echo '{"user_name":"Their Name"}' | claude plugin configure usage-tracker@claude-usage-tracker --values-stdin
+```
 
-- `/usage-status` checks the settings and the connection to the server.
+If you run your own server, also set `server_url` the same way.
+
+In Claude Code:
+
+- `/usage-status` shows the name, Claude account email and connection to the server.
 - `/usage-sync` sends all past usage still stored on this computer (Claude Code keeps about 30 days of logs).
 
 ## How it works
@@ -79,18 +82,19 @@ Then:
   report how much of a plan's 5-hour or weekly limit each person used.
 - It counts Claude Code in the terminal, IDE and desktop app (they all write these logs),
   not chats on claude.ai.
-- It's based on trust. People can uninstall the plugin or change their name. The team key only
-  stops strangers from sending data. For enforced, per-seat reporting, use a Claude Team
-  or Enterprise plan and its admin analytics.
+- It's based on trust. People can uninstall the plugin or change their name, and the server
+  accepts reports from anyone who knows its address (each report must carry a Claude account
+  email). The dashboard itself is protected by the `ADMIN_KEY` password. For enforced, per-seat
+  reporting, use a Claude Team or Enterprise plan and its admin analytics.
 - A Pro or Max login is for one person. To share Claude with a team, use a Team plan,
   which gives each person a seat.
 
 ## Try it locally with demo data
 
 ```bash
-TEAM_KEY=t ADMIN_KEY=a python3 server/server.py &   # SQLite
-python3 tests/seed_demo.py http://127.0.0.1:8787 t
-USAGE_TRACKER_SERVER_URL=http://127.0.0.1:8787 USAGE_TRACKER_TEAM_KEY=t \
+ADMIN_KEY=a python3 server/server.py &            # SQLite
+python3 tests/seed_demo.py http://127.0.0.1:8787
+USAGE_TRACKER_SERVER_URL=http://127.0.0.1:8787 \
   python3 plugin/hooks/report.py --sync          # your own real usage
 open http://127.0.0.1:8787                        # admin key: a
 ```
