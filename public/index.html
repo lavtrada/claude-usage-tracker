@@ -29,7 +29,8 @@ body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-ser
 .viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh; padding: 24px; }
 .wrap { max-width: 1120px; margin: 0 auto; }
 header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
-h1 { font-size: 20px; margin: 0; flex: 1; }
+h1 { font-size: 20px; margin: 0; }
+select.btn { padding: 6px 8px; max-width: 260px; }
 h2 { font-size: 15px; margin: 0 0 4px; }
 h3 { font-size: 13px; margin: 14px 0 6px; color: var(--text-secondary); font-weight: 500; }
 .sub { color: var(--text-secondary); font-size: 12px; }
@@ -102,14 +103,20 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
 
 <div id="login" class="card" hidden>
   <h2>Claude team usage</h2>
-  <div class="sub">Enter the admin key to open the dashboard.</div>
-  <form id="loginForm"><input id="keyInput" type="password" autocomplete="current-password" placeholder="Admin key" required><button class="btn" type="submit">Open dashboard</button></form>
+  <div class="sub">Sign in with the Claude account email your team shares, to see everyone using it.</div>
+  <form id="loginForm">
+    <input id="emailInput" type="email" autocomplete="username" placeholder="Claude account email (e.g. you@gmail.com)">
+    <input id="keyInput" type="password" autocomplete="current-password" placeholder="Dashboard password (admin key)" required>
+    <button class="btn" type="submit">Open dashboard</button>
+  </form>
+  <div class="note">Leave the email empty to see every account.</div>
   <div class="err" id="loginErr"></div>
 </div>
 
 <div id="app" hidden>
   <header>
-    <h1>Claude team usage</h1>
+    <div style="flex:1;min-width:200px"><h1>Claude team usage</h1><div class="sub" id="acctLabel"></div></div>
+    <select class="btn" id="acctSelect" aria-label="Claude account"></select>
     <div class="seg" id="range" role="group" aria-label="Date range">
       <button data-days="7">7 days</button><button data-days="30">30 days</button><button data-days="90">90 days</button>
     </div>
@@ -157,6 +164,7 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
 (() => {
   const $ = id => document.getElementById(id);
   const KEY = "usage-tracker-admin-key";
+  const ACCT = "usage-tracker-account";   // "" = all accounts
   const LIVE_MS = 10 * 60 * 1000;          // "active now" = a reply in the last 10 minutes
   let days = Number(localStorage.getItem("usage-tracker-days")) || 30;
   let data = null, openUser = null;
@@ -179,7 +187,9 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
     const key = localStorage.getItem(KEY);
     if (!key) return showLogin();
     let r;
-    try { r = await fetch(`/api/summary?days=${days}`, { headers: { "X-Admin-Key": key } }); }
+    const acct = localStorage.getItem(ACCT) || "";
+    const q = `days=${days}` + (acct ? `&account=${encodeURIComponent(acct === "(none)" ? "" : acct)}` : "");
+    try { r = await fetch(`/api/summary?${q}`, { headers: { "X-Admin-Key": key } }); }
     catch { $("updated").textContent = "Could not reach the server."; return; }
     if (r.status === 401) { localStorage.removeItem(KEY); return showLogin("Wrong admin key."); }
     if (!r.ok) { $("login").hidden = true; $("app").hidden = false; $("updated").textContent = "Could not load data (HTTP " + r.status + "). If this is a new deployment, check that the database is connected."; return; }
@@ -190,8 +200,21 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
 
   function showLogin(msg) { $("app").hidden = true; $("login").hidden = false; $("loginErr").textContent = msg || ""; $("keyInput").focus(); }
 
+  function renderAccount() {
+    const cur = localStorage.getItem(ACCT) || "";
+    const sel = $("acctSelect"); sel.replaceChildren();
+    const label = a => a === "(none)" ? "No Claude login (API key)" : a;
+    const list = data.accounts.map(a => a.account || "(none)");
+    if (cur && !list.includes(cur)) list.unshift(cur);
+    sel.append(el("option", { value: "", text: "All accounts" }));
+    list.forEach(a => sel.append(el("option", { value: a, text: label(a) })));
+    sel.value = cur;
+    $("acctLabel").textContent = cur ? `Account: ${label(cur)}` + (data.people.length ? ` · ${data.people.length} ${data.people.length === 1 ? "person" : "people"} using it` : "") : `All accounts · ${data.accounts.length} seen`;
+  }
+
   function render() {
     buildColors(data.all_users);
+    renderAccount();
     document.querySelectorAll("#range button").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days)));
     const t = data.totals;
     $("kCost").textContent = fmtUSD(t.cost_usd);
@@ -215,7 +238,7 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
   function renderCards() {
     const box = $("cards"); box.replaceChildren();
     if (!data.people.length) {
-      box.append(el("div", { class: "card empty", style: "grid-column:1/-1", text: "No one has reported usage yet. Once teammates install the plugin, a card appears for each person after their first Claude reply." }));
+      box.append(el("div", { class: "card empty", style: "grid-column:1/-1", text: (localStorage.getItem(ACCT) ? "No usage for this account yet. Check the email, or wait until someone signed in to it sends Claude a message with the plugin installed." : "No one has reported usage yet.") + " A card appears for each person after their first Claude reply." }));
       return;
     }
     const W = { h5: windowMap("h5"), d1: windowMap("d1"), d7: windowMap("d7") };
@@ -368,8 +391,9 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
   function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw || 1))); const n = raw / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
   function shortDay(d) { return new Date(d + "T00:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }); }
 
-  $("loginForm").addEventListener("submit", e => { e.preventDefault(); localStorage.setItem(KEY, $("keyInput").value.trim()); $("keyInput").value = ""; load(); });
-  $("logout").addEventListener("click", () => { localStorage.removeItem(KEY); showLogin(); });
+  $("loginForm").addEventListener("submit", e => { e.preventDefault(); localStorage.setItem(KEY, $("keyInput").value.trim()); localStorage.setItem(ACCT, $("emailInput").value.trim().toLowerCase()); $("keyInput").value = ""; load(); });
+  $("acctSelect").addEventListener("change", e => { localStorage.setItem(ACCT, e.target.value); openUser = null; load(); });
+  $("logout").addEventListener("click", () => { localStorage.removeItem(KEY); localStorage.removeItem(ACCT); showLogin(); });
   $("refresh").addEventListener("click", load);
   $("range").addEventListener("click", e => { const d = Number(e.target.dataset.days); if (d) { days = d; localStorage.setItem("usage-tracker-days", d); load(); } });
   let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => data && render(), 150); });

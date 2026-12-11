@@ -8,8 +8,10 @@ your server, and you watch the totals on a dashboard.
 teammate's Claude Code ──(plugin: token counts)──► your server ──► dashboard (you)
 ```
 
-**What is sent:** your name, model, token counts (input, output, cache), time,
-session id, and the name of the project folder (you can turn that off).
+**What is sent:** your name, the email of the Claude account you're signed in to
+(read automatically from Claude Code's settings file), your computer's name, model,
+token counts (input, output, cache), time, session id, and the name of the project
+folder (you can turn that off).
 **What is never sent:** prompts, Claude's replies, code, file contents, file paths.
 
 ## 1. Put the server online (admin, once)
@@ -22,7 +24,10 @@ session id, and the name of the project folder (you can turn that off).
    This sets `DATABASE_URL` for you. Vercel can't store a SQLite file, so a database is required.
 3. Under **Settings → Environment Variables**, add `TEAM_KEY` and `ADMIN_KEY`, then redeploy.
    You can make each key with: `python3 -c "import secrets;print(secrets.token_urlsafe(24))"`
-4. Open `https://<your-project>.vercel.app` and enter the `ADMIN_KEY`.
+4. Open `https://<your-project>.vercel.app`. Sign in with the **Claude account email**
+   your team shares and the `ADMIN_KEY` as the password. You'll see everyone using that
+   account, one card each. Leave the email empty to see all accounts, or switch accounts
+   from the menu at the top.
 
 ### Option B: your own computer, a VPS, or Docker
 

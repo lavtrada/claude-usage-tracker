@@ -77,7 +77,9 @@ CREATE TABLE IF NOT EXISTS events (
     cost_usd DOUBLE PRECISION,
     project TEXT,
     subagent INTEGER,
-    received_at TEXT
+    received_at TEXT,
+    account TEXT,
+    device TEXT
 );
 CREATE INDEX IF NOT EXISTS events_day ON events(day);
 CREATE INDEX IF NOT EXISTS events_user ON events("user");
@@ -96,12 +98,20 @@ class DB:
             self.pg = True
             self.conn = psycopg.connect(PG_URL, autocommit=True, connect_timeout=10)
             self.conn.execute(SCHEMA)
+            for col in ("account", "device"):     # databases created before these columns
+                self.conn.execute("ALTER TABLE events ADD COLUMN IF NOT EXISTS %s TEXT" % col)
+            self.conn.execute("CREATE INDEX IF NOT EXISTS events_account ON events(account)")
         else:
             self.pg = False
             os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
             self.conn = sqlite3.connect(DB_PATH, timeout=15, check_same_thread=False)
             self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.executescript(SCHEMA)
+            have = {r[1] for r in self.conn.execute("PRAGMA table_info(events)")}
+            for col in ("account", "device"):
+                if col not in have:
+                    self.conn.execute("ALTER TABLE events ADD COLUMN %s TEXT" % col)
+            self.conn.execute("CREATE INDEX IF NOT EXISTS events_account ON events(account)")
 
     def sql(self, s):
         return s.replace("?", "%s") if self.pg else s
@@ -115,7 +125,8 @@ class DB:
     def insert_events(self, rows):
         cols = ("id", "user", "session_id", "ts", "day", "model", "speed", "input_tokens",
                 "output_tokens", "cache_read_tokens", "cache_write_5m_tokens",
-                "cache_write_1h_tokens", "cost_usd", "project", "subagent", "received_at")
+                "cache_write_1h_tokens", "cost_usd", "project", "subagent", "received_at",
+                "account", "device")
         names = ", ".join('"user"' if c == "user" else c for c in cols)
         marks = ", ".join("?" for _ in cols)
         values = [tuple(r[c] for c in cols) for r in rows]
@@ -148,7 +159,7 @@ def reset_connection():
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 
 
-def clean_event(raw, user, now):
+def clean_event(raw, user, now, account="", device=""):
     if not isinstance(raw, dict):
         return None
     ev_id = str(raw.get("id") or "")[:128]
@@ -174,6 +185,8 @@ def clean_event(raw, user, now):
         "project": str(raw.get("project") or "")[:120],
         "subagent": 1 if raw.get("subagent") else 0,
         "received_at": now,
+        "account": account,
+        "device": device,
     }
     ev["cost_usd"] = estimate_cost(ev)
     return ev
@@ -187,15 +200,19 @@ def ingest(body):
     if not user or not isinstance(events, list) or len(events) > MAX_EVENTS:
         return None
     now = datetime.now(timezone.utc).isoformat()
-    rows = [e for e in (clean_event(r, user, now) for r in events) if e]
+    account = str(body.get("account") or "").strip().lower()[:254]
+    device = str(body.get("device") or "").strip()[:80]
+    rows = [e for e in (clean_event(r, user, now, account, device) for r in events) if e]
     return {"accepted": db().insert_events(rows), "received": len(events)}
 
 
 # ---------------------------------------------------------------- summary
 WINDOWS = {"h5": timedelta(hours=5), "d1": timedelta(days=1), "d7": timedelta(days=7)}
+TOKENS_SQL = ("SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens "
+              "+ cache_write_1h_tokens)")
 
 
-def windows(d):
+def windows(d, acct, acct_args):
     """Per-person usage in rolling windows: last 5 hours, 24 hours and 7 days."""
     now = datetime.now(timezone.utc)
     out = {}
@@ -203,51 +220,62 @@ def windows(d):
         cutoff = (now - span).strftime("%Y-%m-%dT%H:%M:%S")
         out[name] = d.rows(
             'SELECT "user", SUM(cost_usd) AS cost_usd, COUNT(*) AS replies, '
-            'SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens '
-            '+ cache_write_1h_tokens) AS tokens FROM events WHERE ts >= ? '
-            'GROUP BY "user"', cutoff)
+            '%s AS tokens FROM events WHERE ts >= ?%s GROUP BY "user"' % (TOKENS_SQL, acct),
+            cutoff, *acct_args)
     return out
 
 
-def summary(days):
+def accounts():
+    """Every Claude account seen, with how many people use it."""
+    return db().rows("SELECT COALESCE(account, '') AS account, COUNT(DISTINCT \"user\") AS people, "
+                     "MAX(ts) AS last_active FROM events GROUP BY COALESCE(account, '') "
+                     "ORDER BY last_active DESC")
+
+
+def summary(days, account=None):
+    """Usage for the last `days` days; only one Claude account when `account` is given."""
     start = (datetime.now(timezone.utc) - timedelta(days=days - 1)).strftime("%Y-%m-%d")
     d = db()
+    acct, acct_args = ("", ()) if account is None else (" AND COALESCE(account, '') = ?", (account,))
+    W = "WHERE day >= ?" + acct          # every query below filters by period (+ account)
+    args = (start,) + acct_args
     tok = ("SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens, "
            "SUM(cache_read_tokens) AS cache_read_tokens, "
            "SUM(cache_write_5m_tokens + cache_write_1h_tokens) AS cache_write_tokens, "
            "SUM(cost_usd) AS cost_usd, COUNT(*) AS replies, "
            "COUNT(DISTINCT session_id) AS sessions")
-    people = d.rows('SELECT "user", %s, MAX(ts) AS last_active FROM events WHERE day >= ? '
-                    'GROUP BY "user" ORDER BY cost_usd DESC' % tok, start)
+    people = d.rows('SELECT "user", %s, MAX(ts) AS last_active, MAX(device) AS device '
+                    'FROM events %s GROUP BY "user" ORDER BY cost_usd DESC' % (tok, W), *args)
     top = {}
-    for r in d.rows('SELECT "user", model, SUM(cost_usd) AS c FROM events WHERE day >= ? '
-                    'GROUP BY "user", model', start):
+    for r in d.rows('SELECT "user", model, SUM(cost_usd) AS c FROM events %s '
+                    'GROUP BY "user", model' % W, *args):
         if r["user"] not in top or r["c"] > top[r["user"]][1]:
             top[r["user"]] = (r["model"], r["c"])
     for p in people:
         p["top_model"] = top.get(p["user"], ("", 0))[0]
+    all_users_sql = 'SELECT DISTINCT "user" FROM events%s ORDER BY "user"' % (
+        " WHERE COALESCE(account, '') = ?" if account is not None else "")
     return {
-        "days": days, "start": start,
+        "days": days, "start": start, "account": account,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "totals": d.rows('SELECT %s, COUNT(DISTINCT "user") AS people FROM events '
-                         'WHERE day >= ?' % tok, start)[0],
+        "totals": d.rows('SELECT %s, COUNT(DISTINCT "user") AS people FROM events %s'
+                         % (tok, W), *args)[0],
         "people": people,
-        "daily": d.rows('SELECT day, "user", SUM(cost_usd) AS cost_usd, '
-                        'SUM(input_tokens + output_tokens + cache_read_tokens + '
-                        'cache_write_5m_tokens + cache_write_1h_tokens) AS tokens '
-                        'FROM events WHERE day >= ? GROUP BY day, "user" ORDER BY day', start),
-        "models": d.rows("SELECT model, %s FROM events WHERE day >= ? GROUP BY model "
-                         "ORDER BY cost_usd DESC" % tok, start),
-        "projects": d.rows('SELECT "user", project, %s FROM events WHERE day >= ? '
+        "daily": d.rows('SELECT day, "user", SUM(cost_usd) AS cost_usd, %s AS tokens '
+                        'FROM events %s GROUP BY day, "user" ORDER BY day' % (TOKENS_SQL, W),
+                        *args),
+        "models": d.rows("SELECT model, %s FROM events %s GROUP BY model "
+                         "ORDER BY cost_usd DESC" % (tok, W), *args),
+        "projects": d.rows('SELECT "user", project, %s FROM events %s '
                            "AND project != '' GROUP BY \"user\", project "
-                           "ORDER BY cost_usd DESC LIMIT 200" % tok, start),
+                           "ORDER BY cost_usd DESC LIMIT 200" % (tok, W), *args),
         "user_models": d.rows('SELECT "user", model, SUM(cost_usd) AS cost_usd, '
                               'SUM(output_tokens) AS output_tokens, COUNT(*) AS replies '
-                              'FROM events WHERE day >= ? GROUP BY "user", model '
-                              'ORDER BY cost_usd DESC', start),
-        "windows": windows(d),
-        "all_users": [r["user"] for r in d.rows('SELECT DISTINCT "user" FROM events '
-                                                'ORDER BY "user"')],
+                              'FROM events %s GROUP BY "user", model '
+                              'ORDER BY cost_usd DESC' % W, *args),
+        "windows": windows(d, acct, acct_args),
+        "all_users": [r["user"] for r in d.rows(all_users_sql, *acct_args)],
+        "accounts": accounts(),
     }
 
 
@@ -285,7 +313,9 @@ def handle(method, path, query, headers, body):
             days = max(1, min(int(query.get("days", ["30"])[0]), 365))
         except ValueError:
             days = 30
-        return 200, _with_retry(lambda: summary(days)), None
+        account = query.get("account", [None])[0]
+        account = account.strip().lower() if account is not None else None
+        return 200, _with_retry(lambda: summary(days, account)), None
     return 404, {"error": "not found"}, None
 
 

@@ -3,7 +3,8 @@
 
 Reads Claude Code session logs on this computer, extracts token counts for each
 Claude reply, and sends them to the team usage server. Only numbers and
-metadata are sent (model, token counts, time, session id, project folder name);
+metadata are sent (your name, the email of the Claude account you are signed in
+to, computer name, model, token counts, time, session id, project folder name);
 prompts, replies and code never leave the computer.
 
 Modes:
@@ -49,6 +50,28 @@ def user_name():
     except Exception:
         pass
     return os.environ.get("USER") or os.environ.get("USERNAME") or socket.gethostname()
+
+
+def account_email():
+    """Email of the Claude account this computer is signed in to (from Claude Code's
+    own settings file). Empty when Claude Code uses an API key instead of a login."""
+    override = setting("account_email")
+    if override:
+        return override.lower()
+    home = os.path.expanduser("~")
+    candidates = []
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        candidates.append(os.path.join(os.environ["CLAUDE_CONFIG_DIR"], ".claude.json"))
+    candidates += [os.path.join(home, ".claude.json"), os.path.join(home, ".claude", ".claude.json")]
+    for path in candidates:
+        try:
+            with open(path, encoding="utf-8") as f:
+                email = ((json.load(f).get("oauthAccount") or {}).get("emailAddress") or "").strip()
+            if email:
+                return email.lower()
+        except (OSError, ValueError, AttributeError):
+            continue
+    return ""
 
 
 def share_projects():
@@ -185,7 +208,9 @@ def flush(db, deadline=None):
         if not rows:
             return total, None
         try:
-            post(url, key, {"user": user_name(), "events": [json.loads(e) for _, e in rows]})
+            post(url, key, {"user": user_name(), "account": account_email(),
+                            "device": socket.gethostname(),
+                            "events": [json.loads(e) for _, e in rows]})
         except urllib.error.HTTPError as e:
             return total, "server answered HTTP %d" % e.code
         except Exception as e:  # offline, DNS, timeout: keep for next time
@@ -231,6 +256,7 @@ def status_mode():
     sent = db.execute("SELECT COUNT(*) FROM sent").fetchone()[0]
     url, key = setting("server_url"), setting("team_key")
     print("Reporting as:   %s" % user_name())
+    print("Claude account: %s" % (account_email() or "(none found: using an API key?)"))
     print("Server:         %s" % (url or "(not set)"))
     print("Team key:       %s" % ("set" if key else "(not set)"))
     print("Project names:  %s" % ("shared" if share_projects() else "hidden"))
