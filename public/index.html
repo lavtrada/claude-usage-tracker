@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude team usage</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f6f4; --surface-1: #ffffff; --border: #e4e4e0; --grid: #ececea;
+  --text-primary: #191919; --text-secondary: #666666; --accent: #257de0; --bad: #c93434;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  --series-other: #9a9a96;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #111111; --surface-1: #191919; --border: #2c2c2c; --grid: #262626;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced; --bad: #eb6263;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    --series-other: #6d6d6a;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh; padding: 24px; }
+.wrap { max-width: 1120px; margin: 0 auto; }
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+h1 { font-size: 20px; margin: 0; flex: 1; }
+h2 { font-size: 15px; margin: 0 0 4px; }
+.sub { color: var(--text-secondary); font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: var(--surface-1); color: var(--text-primary); padding: 6px 12px; cursor: pointer; font: inherit; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.btn { border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.tile .label { color: var(--text-secondary); font-size: 12px; }
+.tile .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 4px; font-size: 12px; color: var(--text-secondary); }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+#chart { position: relative; }
+#chart svg { display: block; width: 100%; height: 260px; overflow: visible; }
+#chart text { fill: var(--text-secondary); font-size: 11px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none; min-width: 150px; z-index: 2; }
+.tip .row { display: flex; justify-content: space-between; gap: 12px; }
+.tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+th:first-child, td:first-child { text-align: left; }
+tr:last-child td { border-bottom: 0; }
+.who { display: flex; align-items: center; gap: 8px; }
+.who i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
+.share { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: var(--grid); vertical-align: middle; margin-left: 8px; overflow: hidden; }
+.share b { display: block; height: 100%; background: var(--c); border-radius: 3px; }
+.scroll { overflow-x: auto; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.grid2 .card { margin-bottom: 0; }
+#login { max-width: 380px; margin: 12vh auto; }
+#login input { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--page); color: var(--text-primary); font: inherit; margin: 10px 0; }
+.err { color: var(--bad); font-size: 13px; min-height: 18px; }
+.empty { color: var(--text-secondary); padding: 30px 0; text-align: center; }
+.note { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+
+<div id="login" class="card" hidden>
+  <h2>Claude team usage</h2>
+  <div class="sub">Enter the admin key to open the dashboard.</div>
+  <form id="loginForm"><input id="keyInput" type="password" autocomplete="current-password" placeholder="Admin key" required><button class="btn" type="submit">Open dashboard</button></form>
+  <div class="err" id="loginErr"></div>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>Claude team usage</h1>
+    <div class="seg" id="range" role="group" aria-label="Date range">
+      <button data-days="7">7 days</button><button data-days="30">30 days</button><button data-days="90">90 days</button>
+    </div>
+    <button class="btn" id="refresh">Refresh</button>
+    <button class="btn" id="logout">Sign out</button>
+  </header>
+
+  <div class="tiles">
+    <div class="tile"><div class="label">Estimated API cost</div><div class="value" id="kCost">–</div></div>
+    <div class="tile"><div class="label">Tokens</div><div class="value" id="kTokens">–</div></div>
+    <div class="tile"><div class="label">Active people</div><div class="value" id="kPeople">–</div></div>
+    <div class="tile"><div class="label">Sessions</div><div class="value" id="kSessions">–</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Estimated cost per day, by person</h2>
+    <div class="sub" id="chartSub"></div>
+    <div class="legend" id="legend"></div>
+    <div id="chart"><svg id="svg" role="img" aria-label="Stacked bar chart of estimated daily cost per person"></svg><div class="tip" id="tip"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>People</h2>
+    <div class="scroll"><table id="people"></table></div>
+    <div class="note">Cost is an estimate at API list prices, used to compare people. On a subscription you are not billed this amount, and Claude does not report how much of the plan limit each person used.</div>
+  </div>
+
+  <div class="grid2">
+    <div class="card"><h2>Models</h2><div class="scroll"><table id="models"></table></div></div>
+    <div class="card"><h2>Top projects</h2><div class="scroll"><table id="projects"></table></div></div>
+  </div>
+  <div class="note" id="updated"></div>
+</div>
+
+</div>
+</div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const KEY = "usage-tracker-admin-key";
+  let days = Number(localStorage.getItem("usage-tracker-days")) || 30;
+  let data = null;
+
+  const fmtUSD = v => "$" + (v >= 100 ? Math.round(v).toLocaleString() : (v || 0).toFixed(2));
+  const fmtTok = v => { v = v || 0; return v >= 1e9 ? (v/1e9).toFixed(1)+"B" : v >= 1e6 ? (v/1e6).toFixed(1)+"M" : v >= 1e3 ? (v/1e3).toFixed(1)+"K" : String(v); };
+  const ago = iso => { const s = (Date.now() - new Date(iso)) / 1000; return s < 90 ? "just now" : s < 5400 ? Math.round(s/60)+" min ago" : s < 129600 ? Math.round(s/3600)+" h ago" : Math.round(s/86400)+" days ago"; };
+  const el = (tag, props = {}, kids = []) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (k === "style") e.style.cssText = v; else if (k === "text") e.textContent = v; else e.setAttribute(k, v); } for (const c of [].concat(kids)) e.append(c); return e; };
+
+  // Colour follows the person, never their rank: slot from the stable list of all users.
+  let colorOf = () => "var(--series-other)";
+  function buildColors(allUsers) {
+    const slot = new Map(allUsers.map((u, i) => [u, i]));
+    colorOf = u => { const i = slot.get(u); return i !== undefined && i < 8 ? `var(--series-${i+1})` : "var(--series-other)"; };
+  }
+
+  async function load() {
+    const key = localStorage.getItem(KEY);
+    if (!key) return showLogin();
+    const r = await fetch(`/api/summary?days=${days}`, { headers: { "X-Admin-Key": key } });
+    if (r.status === 401) { localStorage.removeItem(KEY); return showLogin("Wrong admin key."); }
+    if (!r.ok) { $("updated").textContent = "Could not load data (HTTP " + r.status + ")."; return; }
+    data = await r.json();
+    $("login").hidden = true; $("app").hidden = false;
+    render();
+  }
+
+  function showLogin(msg) { $("app").hidden = true; $("login").hidden = false; $("loginErr").textContent = msg || ""; $("keyInput").focus(); }
+
+  function render() {
+    buildColors(data.all_users);
+    document.querySelectorAll("#range button").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.days) === days)));
+    const t = data.totals;
+    $("kCost").textContent = fmtUSD(t.cost_usd);
+    $("kTokens").textContent = fmtTok((t.input_tokens||0) + (t.output_tokens||0) + (t.cache_read_tokens||0) + (t.cache_write_tokens||0));
+    $("kPeople").textContent = t.people || 0;
+    $("kSessions").textContent = (t.sessions || 0).toLocaleString();
+    $("chartSub").textContent = `Last ${days} days, US dollars at API list prices`;
+    $("updated").textContent = "Updated " + new Date(data.generated_at).toLocaleTimeString() + " · refreshes every minute";
+    renderChart(); renderPeople(); renderModels(); renderProjects();
+  }
+
+  function renderChart() {
+    const svg = $("svg"), tip = $("tip");
+    svg.replaceChildren();
+    const people = data.people.map(p => p.user);
+    const legend = $("legend"); legend.replaceChildren();
+    if (people.length > 1) people.forEach(u => legend.append(el("span", { style: `--c:${colorOf(u)}`, text: u })));
+
+    const dayList = [];
+    const start = new Date(data.start + "T00:00:00Z");
+    for (let i = 0; i < days; i++) dayList.push(new Date(start.getTime() + i * 864e5).toISOString().slice(0, 10));
+    const byDay = new Map(dayList.map(d => [d, new Map()]));
+    data.daily.forEach(r => byDay.get(r.day)?.set(r.user, r));
+    const totals = dayList.map(d => [...byDay.get(d).values()].reduce((s, r) => s + r.cost_usd, 0));
+    const maxV = Math.max(...totals, 0);
+    if (!maxV) { svg.append(svgEl("text", { x: "50%", y: 130, "text-anchor": "middle" }, "No usage in this period yet")); return; }
+
+    const W = svg.clientWidth || 900, H = 260, L = 48, R = 8, T = 8, B = 26;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const step = niceStep(maxV / 4), top = Math.ceil(maxV / step) * step;
+    const y = v => T + (H - T - B) * (1 - v / top);
+    for (let v = 0; v <= top + 1e-9; v += step) {
+      svg.append(svgEl("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--grid)" }));
+      svg.append(svgEl("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, step >= 1 ? "$" + Math.round(v).toLocaleString() : "$" + v.toFixed(2)));
+    }
+    const band = (W - L - R) / dayList.length, bw = Math.max(2, Math.min(28, band * 0.68));
+    const labelEvery = Math.ceil(dayList.length / Math.max(1, Math.floor((W - L - R) / 60)));
+    dayList.forEach((d, i) => {
+      const x = L + band * i + (band - bw) / 2;
+      let acc = 0;
+      const rows = people.map(u => byDay.get(d).get(u)).filter(Boolean);
+      rows.forEach((r, j) => {
+        const y0 = y(acc), y1 = y(acc + r.cost_usd); acc += r.cost_usd;
+        const h = Math.max(0, y0 - y1 - (j ? 2 : 0));        // 2px surface gap between stacked segments
+        if (h <= 0) return;
+        const isTop = j === rows.length - 1, rad = isTop ? Math.min(4, bw / 2, h) : 0;
+        svg.append(svgEl("path", { d: roundTop(x, y1, bw, h, rad), fill: colorOf(r.user) }));
+      });
+      if (i % labelEvery === 0) svg.append(svgEl("text", { x: x + bw / 2, y: H - 8, "text-anchor": "middle" }, shortDay(d)));
+      const hit = svgEl("rect", { x: L + band * i, y: T, width: band, height: H - T - B, fill: "transparent" });
+      hit.addEventListener("mousemove", ev => showTip(ev, d, rows, totals[i]));
+      hit.addEventListener("mouseleave", () => tip.style.display = "none");
+      svg.append(hit);
+    });
+    svg.append(svgEl("line", { x1: L, x2: W - R, y1: y(0), y2: y(0), stroke: "var(--text-secondary)", "stroke-opacity": .5 }));
+
+    function showTip(ev, d, rows, total) {
+      tip.replaceChildren(el("div", { style: "font-weight:600;margin-bottom:4px", text: new Date(d + "T00:00:00Z").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) }));
+      [...rows].sort((a, b) => b.cost_usd - a.cost_usd).forEach(r => tip.append(el("div", { class: "row" }, [el("span", {}, [el("i", { class: "sw", style: `background:${colorOf(r.user)}` }), r.user]), el("span", { text: fmtUSD(r.cost_usd) + " · " + fmtTok(r.tokens) })])));
+      if (rows.length > 1) tip.append(el("div", { class: "row", style: "border-top:1px solid var(--grid);margin-top:4px;padding-top:4px" }, [el("span", { text: "Total" }), el("span", { text: fmtUSD(total) })]));
+      if (!rows.length) tip.append(el("div", { text: "No usage" }));
+      const box = $("chart").getBoundingClientRect();
+      tip.style.display = "block";
+      let left = ev.clientX - box.left + 14;
+      if (left + tip.offsetWidth > box.width) left = ev.clientX - box.left - tip.offsetWidth - 14;
+      tip.style.left = left + "px"; tip.style.top = Math.max(0, ev.clientY - box.top - 20) + "px";
+    }
+  }
+
+  function renderPeople() {
+    const t = $("people"); t.replaceChildren();
+    if (!data.people.length) { t.append(el("tr", {}, el("td", { class: "empty", text: "No reports yet. Once teammates install the plugin, they appear here after their first Claude reply." }))); return; }
+    const total = data.totals.cost_usd || 1;
+    t.append(el("tr", {}, ["Person", "Est. cost", "Share", "Input", "Output", "Cache read", "Cache write", "Sessions", "Top model", "Last active"].map(h => el("th", { text: h }))));
+    data.people.forEach(p => t.append(el("tr", {}, [
+      el("td", {}, el("span", { class: "who", style: `--c:${colorOf(p.user)}` }, [el("i"), p.user])),
+      el("td", { text: fmtUSD(p.cost_usd) }),
+      el("td", {}, [Math.round(100 * p.cost_usd / total) + "%", el("span", { class: "share", style: `--c:${colorOf(p.user)}` }, el("b", { style: `width:${100 * p.cost_usd / total}%` }))]),
+      el("td", { text: fmtTok(p.input_tokens) }), el("td", { text: fmtTok(p.output_tokens) }),
+      el("td", { text: fmtTok(p.cache_read_tokens) }), el("td", { text: fmtTok(p.cache_write_tokens) }),
+      el("td", { text: p.sessions }), el("td", { text: p.top_model.replace(/^claude-/, "") }),
+      el("td", { text: ago(p.last_active), title: new Date(p.last_active).toLocaleString() }),
+    ])));
+  }
+
+  function renderModels() {
+    const t = $("models"); t.replaceChildren();
+    t.append(el("tr", {}, ["Model", "Est. cost", "Output", "Replies"].map(h => el("th", { text: h }))));
+    if (!data.models.length) return t.append(el("tr", {}, el("td", { class: "empty", text: "No data" })));
+    data.models.forEach(m => t.append(el("tr", {}, [el("td", { text: m.model }), el("td", { text: fmtUSD(m.cost_usd) }), el("td", { text: fmtTok(m.output_tokens) }), el("td", { text: m.replies.toLocaleString() })])));
+  }
+
+  function renderProjects() {
+    const t = $("projects"); t.replaceChildren();
+    t.append(el("tr", {}, ["Project", "Person", "Est. cost", "Sessions"].map(h => el("th", { text: h }))));
+    if (!data.projects.length) return t.append(el("tr", {}, el("td", { class: "empty", text: "No data" })));
+    data.projects.slice(0, 12).forEach(p => t.append(el("tr", {}, [el("td", { text: p.project }), el("td", {}, el("span", { class: "who", style: `--c:${colorOf(p.user)}` }, [el("i"), p.user])), el("td", { text: fmtUSD(p.cost_usd) }), el("td", { text: p.sessions })])));
+  }
+
+  function svgEl(tag, attrs, text) { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; return e; }
+  function roundTop(x, y, w, h, r) { return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+  function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw || 1))); const n = raw / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
+  function shortDay(d) { return new Date(d + "T00:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }); }
+
+  $("loginForm").addEventListener("submit", e => { e.preventDefault(); localStorage.setItem(KEY, $("keyInput").value.trim()); $("keyInput").value = ""; load(); });
+  $("logout").addEventListener("click", () => { localStorage.removeItem(KEY); showLogin(); });
+  $("refresh").addEventListener("click", load);
+  $("range").addEventListener("click", e => { const d = Number(e.target.dataset.days); if (d) { days = d; localStorage.setItem("usage-tracker-days", d); load(); } });
+  window.addEventListener("resize", () => data && renderChart());
+  setInterval(() => !document.hidden && localStorage.getItem(KEY) && load(), 60000);
+  load();
+})();
+</script>
+</body>
+</html>

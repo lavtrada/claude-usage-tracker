@@ -1,0 +1,35 @@
+{
+  "name": "usage-tracker",
+  "description": "Reports your Claude Code token usage (numbers only, never prompts or code) to your team's usage dashboard.",
+  "version": "1.0.0",
+  "author": { "name": "lavtrada" },
+  "license": "MIT",
+  "keywords": ["usage", "tokens", "team", "dashboard", "analytics"],
+  "userConfig": {
+    "user_name": {
+      "type": "string",
+      "title": "Your name",
+      "description": "How you appear on the team dashboard. Leave empty to use your git user.name.",
+      "default": ""
+    },
+    "server_url": {
+      "type": "string",
+      "title": "Dashboard server URL",
+      "description": "The URL your team admin gave you, e.g. https://claude-usage.example.com",
+      "default": ""
+    },
+    "team_key": {
+      "type": "string",
+      "title": "Team key",
+      "description": "The team key your admin gave you.",
+      "sensitive": true,
+      "default": ""
+    },
+    "share_project_names": {
+      "type": "boolean",
+      "title": "Share project folder names",
+      "description": "Send the name of the folder you work in (not its contents), so the dashboard can show usage per project.",
+      "default": true
+    }
+  }
+}

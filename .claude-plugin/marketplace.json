@@ -1,0 +1,13 @@
+{
+  "name": "claude-usage-tracker",
+  "description": "Team usage tracking for Claude Code",
+  "owner": { "name": "lavtrada" },
+  "plugins": [
+    {
+      "name": "usage-tracker",
+      "source": "./plugin",
+      "description": "Reports your Claude Code token usage (numbers only) to your team's usage dashboard.",
+      "version": "1.0.0"
+    }
+  ]
+}
