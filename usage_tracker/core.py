@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_day ON events(day);
 CREATE INDEX IF NOT EXISTS events_user ON events("user");
+CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 """
 
 _conn = None
@@ -191,6 +192,23 @@ def ingest(body):
 
 
 # ---------------------------------------------------------------- summary
+WINDOWS = {"h5": timedelta(hours=5), "d1": timedelta(days=1), "d7": timedelta(days=7)}
+
+
+def windows(d):
+    """Per-person usage in rolling windows: last 5 hours, 24 hours and 7 days."""
+    now = datetime.now(timezone.utc)
+    out = {}
+    for name, span in WINDOWS.items():
+        cutoff = (now - span).strftime("%Y-%m-%dT%H:%M:%S")
+        out[name] = d.rows(
+            'SELECT "user", SUM(cost_usd) AS cost_usd, COUNT(*) AS replies, '
+            'SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_5m_tokens '
+            '+ cache_write_1h_tokens) AS tokens FROM events WHERE ts >= ? '
+            'GROUP BY "user"', cutoff)
+    return out
+
+
 def summary(days):
     start = (datetime.now(timezone.utc) - timedelta(days=days - 1)).strftime("%Y-%m-%d")
     d = db()
@@ -222,7 +240,12 @@ def summary(days):
                          "ORDER BY cost_usd DESC" % tok, start),
         "projects": d.rows('SELECT "user", project, %s FROM events WHERE day >= ? '
                            "AND project != '' GROUP BY \"user\", project "
-                           "ORDER BY cost_usd DESC LIMIT 50" % tok, start),
+                           "ORDER BY cost_usd DESC LIMIT 200" % tok, start),
+        "user_models": d.rows('SELECT "user", model, SUM(cost_usd) AS cost_usd, '
+                              'SUM(output_tokens) AS output_tokens, COUNT(*) AS replies '
+                              'FROM events WHERE day >= ? GROUP BY "user", model '
+                              'ORDER BY cost_usd DESC', start),
+        "windows": windows(d),
         "all_users": [r["user"] for r in d.rows('SELECT DISTINCT "user" FROM events '
                                                 'ORDER BY "user"')],
     }
