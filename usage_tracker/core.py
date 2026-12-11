@@ -2,7 +2,6 @@
 
 Storage: Postgres when DATABASE_URL (or POSTGRES_URL) is set, as on Vercel;
 otherwise a local SQLite file (DB_PATH, default server/usage.db).
-Files starting with "_" in api/ are not exposed as Vercel routes.
 """
 import hmac
 import json
@@ -229,49 +228,42 @@ def summary(days):
     }
 
 
-# ---------------------------------------------------------------- http
-def send(handler, code, body, ctype="application/json"):
-    data = body if isinstance(body, bytes) else json.dumps(body).encode()
-    handler.send_response(code)
-    handler.send_header("Content-Type", ctype)
-    handler.send_header("Content-Length", str(len(data)))
-    handler.send_header("Cache-Control", "no-store")
-    handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.end_headers()
-    handler.wfile.write(data)
-
-
-def handle_ingest(h):
-    if not TEAM_KEY:
-        return send(h, 500, {"error": "TEAM_KEY is not configured on the server"})
-    if not key_ok(h.headers.get("X-Team-Key"), TEAM_KEY):
-        return send(h, 401, {"error": "wrong team key"})
-    try:
-        length = int(h.headers.get("Content-Length") or 0)
-    except ValueError:
-        length = 0
-    if length <= 0 or length > MAX_BODY:
-        return send(h, 413, {"error": "body too large or empty"})
-    try:
-        body = json.loads(h.rfile.read(length))
-    except ValueError:
-        return send(h, 400, {"error": "invalid JSON"})
-    result = _with_retry(lambda: ingest(body))
-    if result is None:
-        return send(h, 400, {"error": "expected {user, events: [...]}"})
-    send(h, 200, result)
-
-
-def handle_summary(h, query):
-    if not ADMIN_KEY:
-        return send(h, 500, {"error": "ADMIN_KEY is not configured on the server"})
-    if not key_ok(h.headers.get("X-Admin-Key"), ADMIN_KEY):
-        return send(h, 401, {"error": "wrong admin key"})
-    try:
-        days = max(1, min(int(query.get("days", ["30"])[0]), 365))
-    except ValueError:
-        days = 30
-    send(h, 200, _with_retry(lambda: summary(days)))
+# ---------------------------------------------------------------- requests
+def handle(method, path, query, headers, body):
+    """Route one request. headers: dict with lower-case keys. Returns (status, body, type)."""
+    if path in ("/", "/index.html") and method == "GET":
+        with open(os.path.join(ROOT, "public", "index.html"), "rb") as f:
+            return 200, f.read(), "text/html; charset=utf-8"
+    if path == "/api/health":
+        return 200, {"ok": True}, None
+    if path == "/api/ingest":
+        if method != "POST":
+            return 405, {"error": "use POST"}, None
+        if not TEAM_KEY:
+            return 500, {"error": "TEAM_KEY is not configured on the server"}, None
+        if not key_ok(headers.get("x-team-key"), TEAM_KEY):
+            return 401, {"error": "wrong team key"}, None
+        if not body or len(body) > MAX_BODY:
+            return 413, {"error": "body too large or empty"}, None
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return 400, {"error": "invalid JSON"}, None
+        result = _with_retry(lambda: ingest(data))
+        if result is None:
+            return 400, {"error": "expected {user, events: [...]}"}, None
+        return 200, result, None
+    if path == "/api/summary" and method == "GET":
+        if not ADMIN_KEY:
+            return 500, {"error": "ADMIN_KEY is not configured on the server"}, None
+        if not key_ok(headers.get("x-admin-key"), ADMIN_KEY):
+            return 401, {"error": "wrong admin key"}, None
+        try:
+            days = max(1, min(int(query.get("days", ["30"])[0]), 365))
+        except ValueError:
+            days = 30
+        return 200, _with_retry(lambda: summary(days)), None
+    return 404, {"error": "not found"}, None
 
 
 def _with_retry(fn):

@@ -17,7 +17,7 @@ session id, and the name of the project folder (you can turn that off).
 ### Option A: Vercel (recommended)
 
 1. Import this repo in Vercel (**Add New → Project**). No build settings are needed.
-   The dashboard is in `public/` and the API is in `api/` (Python functions).
+   The dashboard is `public/index.html`; the API is one Python app (`app.py` + `usage_tracker/`).
 2. In the project, open **Storage → Create Database → Neon (Postgres)** and connect it.
    This sets `DATABASE_URL` for you. Vercel can't store a SQLite file, so a database is required.
 3. Under **Settings → Environment Variables**, add `TEAM_KEY` and `ADMIN_KEY`, then redeploy.
@@ -69,7 +69,7 @@ Then:
 
 ## Limits
 
-- **Cost is an estimate** at API list prices (`PRICES` in `server/server.py`), used to
+- **Cost is an estimate** at API list prices (`PRICES` in `usage_tracker/core.py`), used to
   compare people. Subscription plans are not billed per token, and Claude Code does not
   report how much of a plan's 5-hour or weekly limit each person used.
 - It counts Claude Code in the terminal, IDE and desktop app (they all write these logs),

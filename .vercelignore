@@ -2,3 +2,4 @@ plugin
 tests
 server
 *.db
+.env
