@@ -8,7 +8,7 @@ your server, and you watch the totals on a dashboard.
 teammate's Claude Code ──(plugin: token counts)──► your server ──► dashboard (you)
 ```
 
-**What is sent:** your name, the email of the Claude account you're signed in to
+**What is sent:** your name, the email of the Claude account you're signed in to, its plan-limit percentages (as in `/usage`)
 (read automatically from Claude Code's settings file), your computer's name, model,
 token counts (input, output, cache), time, session id, and the name of the project
 folder (you can turn that off).
@@ -135,8 +135,12 @@ In Claude Code:
 ## Limits
 
 - **Cost is an estimate** at API list prices (`PRICES` in `usage_tracker/core.py`), used to
-  compare people. Subscription plans are not billed per token, and Claude Code does not
-  report how much of a plan's 5-hour or weekly limit each person used.
+  compare people. Subscription plans are not billed per token.
+- **Plan-limit percentages** (5-hour session and weekly) are the numbers `/usage` shows. The
+  plugin copies them from Claude Code's local cache (`~/.claude.json`), which Claude Code
+  refreshes now and then, so the dashboard shows when they were last updated. That cache is
+  internal to Claude Code and could change in a future version. Each person's share is an
+  estimate: the account's percentage split by their part of the usage since the window started.
 - It counts Claude Code in the terminal, IDE and desktop app (they all write these logs),
   not chats on claude.ai.
 - It's based on trust. People can uninstall the plugin or change their name, and the server

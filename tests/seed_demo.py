@@ -14,6 +14,17 @@ accounts = {"Aarav": "shared-team@example.com", "Diya": "shared-team@example.com
 models = ["claude-opus-5-5"] * 6 + ["claude-sonnet-5-5"] * 3 + ["claude-haiku-5-5"]
 projects = ["web-app", "api", "mobile", "docs", "infra"]
 now = datetime.now(timezone.utc)
+LIMITS = {"shared-team@example.com": (58.4, 2, 41.0, 3), "meera@example.com": (12.0, 4, 6.5, 5)}
+
+
+def limits_for(account):
+    session, s_hours, week, w_days = LIMITS[account]
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    return {"five_hour": {"percent": session, "resets_at": (now + timedelta(hours=s_hours)).strftime(fmt)},
+            "seven_day": {"percent": week, "resets_at": (now + timedelta(days=w_days)).strftime(fmt)},
+            "fetched_at": (now - timedelta(minutes=12)).strftime(fmt)}
+
+
 for person, scale in people.items():
     events = []
     for d in range(45):
@@ -33,6 +44,7 @@ for person, scale in people.items():
     for i in range(0, len(events), 1000):
         req = urllib.request.Request(url + "/api/ingest", method="POST",
             data=json.dumps({"user": person, "account": accounts[person], "device": person.lower() + "-laptop",
+                             "limits": limits_for(accounts[person]),
                              "events": events[i:i + 1000]}).encode(),
             headers={"Content-Type": "application/json"})
         print(person, urllib.request.urlopen(req).read().decode())

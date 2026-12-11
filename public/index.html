@@ -9,7 +9,7 @@
 .viz-root {
   color-scheme: light;
   --page: #f6f6f4; --surface-1: #ffffff; --border: #e4e4e0; --grid: #ececea;
-  --text-primary: #191919; --text-secondary: #666666; --accent: #257de0; --bad: #c93434; --live: #008a17;
+  --text-primary: #191919; --text-secondary: #666666; --accent: #257de0; --bad: #c93434; --live: #008a17; --warn: #b86e00;
   --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
   --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
   --series-other: #9a9a96;
@@ -18,7 +18,7 @@
   :root:where(:not([data-theme="light"])) .viz-root {
     color-scheme: dark;
     --page: #111111; --surface-1: #191919; --border: #2c2c2c; --grid: #262626;
-    --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced; --bad: #eb6263; --live: #0aac23;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced; --bad: #eb6263; --live: #0aac23; --warn: #e0a030;
     --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
     --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
     --series-other: #6d6d6a;
@@ -66,6 +66,21 @@ h3 { font-size: 13px; margin: 14px 0 6px; color: var(--text-secondary); font-wei
 .meter .bar i { display: block; height: 100%; border-radius: 4px; background: var(--c); min-width: 0; }
 .meter .val { font-variant-numeric: tabular-nums; text-align: right; min-width: 108px; }
 .pcard .foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--grid); font-size: 12px; color: var(--text-secondary); }
+
+/* plan limits */
+.limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 28px; margin-top: 10px; }
+.limit .row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.limit .pct { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.limit .bar { height: 10px; border-radius: 5px; background: var(--grid); overflow: hidden; margin: 6px 0 4px; }
+.limit .bar i { display: block; height: 100%; border-radius: 5px; background: var(--accent); }
+.limit.warn .bar i { background: var(--warn); } .limit.crit .bar i { background: var(--bad); }
+.flag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 3px; }
+.limit.warn .flag { color: var(--warn); } .limit.crit .flag { color: var(--bad); }
+.acct-title { font-size: 12px; color: var(--text-secondary); margin-top: 12px; }
+.pcard .lim { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 10px; }
+.pcard .lim div { background: var(--page); border-radius: 8px; padding: 6px 9px; }
+.pcard .lim b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.pcard .lim span { display: block; font-size: 11px; color: var(--text-secondary); }
 
 /* detail panel */
 .detail { border-left: 4px solid var(--c); }
@@ -131,6 +146,12 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
     <div class="tile"><div class="label">People</div><div class="value" id="kPeople">–</div></div>
   </div>
 
+  <div class="card" id="limitsCard" hidden>
+    <h2>Plan limits</h2>
+    <div class="sub">The same numbers as /usage in Claude Code, for the whole Claude account.</div>
+    <div id="limitsBody"></div>
+  </div>
+
   <div class="section-head">
     <h2>People</h2>
     <div class="sub">Bars compare each person with the heaviest user in that period. Click a card for details.</div>
@@ -154,7 +175,7 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
     <div class="card"><h2>Models</h2><div class="scroll"><table id="models"></table></div></div>
     <div class="card"><h2>Top projects</h2><div class="scroll"><table id="projects"></table></div></div>
   </div>
-  <div class="note">Cost is an estimate at API list prices, used to compare people. On a subscription you are not billed this amount, and Claude does not report how much of the plan limit each person used. Only people who installed the plugin appear here.</div>
+  <div class="note">Cost is an estimate at API list prices, used to compare people; on a subscription you are not billed this amount. Plan-limit percentages are Claude Code's /usage numbers for the whole account; each person's share is estimated from their part of the usage since that limit window started. Only people who installed the plugin appear here.</div>
   <div class="note" id="updated"></div>
 </div>
 
@@ -224,12 +245,53 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
     $("chartSub").textContent = `Last ${days} days, US dollars at API list prices`;
     $("updated").textContent = "Updated " + new Date(data.generated_at).toLocaleTimeString() + " · refreshes every minute";
     if (openUser && !data.people.some(p => p.user === openUser)) openUser = null;
-    renderCards(); renderDetail();
+    renderLimits(); renderCards(); renderDetail();
     const users = data.people.map(p => p.user);
     const legend = $("legend"); legend.replaceChildren();
     if (users.length > 1) users.forEach(u => legend.append(el("span", { style: `--c:${colorOf(u)}`, text: u })));
     drawStacked($("teamChart"), users, data.daily);
     renderPeopleTable(); renderModels(); renderProjects();
+  }
+
+  // ---------------------------------------------------------------- plan limits
+  const inTime = iso => { const m = Math.round((new Date(iso) - Date.now()) / 60000); if (m <= 0) return "now"; if (m < 60) return m + " min"; if (m < 48 * 60) return Math.floor(m / 60) + " h " + (m % 60) + " min"; return Math.round(m / 1440) + " days"; };
+  const atTime = iso => new Date(iso).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const acctLabel = a => a || "No Claude login";
+
+  function renderLimits() {
+    const items = data.plan_limits || [];
+    $("limitsCard").hidden = !items.length;
+    const body = $("limitsBody"); body.replaceChildren();
+    items.forEach(item => {
+      if (items.length > 1) body.append(el("div", { class: "acct-title", text: acctLabel(item.account) }));
+      const grid = el("div", { class: "limits" });
+      [["five_hour", "Current session (5 hours)"], ["seven_day", "This week"]].forEach(([key, label]) => {
+        const w = item.windows[key];
+        if (!w) return;
+        const pct = w.expired ? null : w.percent;
+        const level = pct == null ? "" : pct >= 90 ? "crit" : pct >= 75 ? "warn" : "";
+        grid.append(el("div", { class: "limit " + level }, [
+          el("div", { class: "row1" }, [
+            el("span", {}, [label, level ? el("span", { class: "flag", text: level === "crit" ? "Near limit" : "High" }) : null]),
+            el("span", { class: "pct", text: pct == null ? "–" : Math.round(pct) + "%" }),
+          ]),
+          el("div", { class: "bar" }, el("i", { style: `width:${Math.min(100, pct || 0)}%` })),
+          el("div", { class: "sub", text: w.expired ? `Reset at ${atTime(w.resets_at)}. Waiting for a new reading.` : `Resets in ${inTime(w.resets_at)} (${atTime(w.resets_at)})` }),
+        ]));
+      });
+      body.append(grid);
+      body.append(el("div", { class: "note", text: `As of ${ago(item.fetched_at)}, from ${item.reported_by}'s Claude Code. Claude Code refreshes these numbers now and then; running /usage updates them.` }));
+    });
+  }
+
+  // each person's estimated share of the account's limits, summed over accounts
+  function limitShares(user) {
+    const out = {};
+    (data.plan_limits || []).forEach(item => ["five_hour", "seven_day"].forEach(k => {
+      const w = item.windows[k];
+      if (w && !w.expired && w.shares[user] != null) out[k] = (out[k] || 0) + w.shares[user];
+    }));
+    return out;
   }
 
   // ---------------------------------------------------------------- person cards
@@ -258,6 +320,12 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
         ]);
       };
       const live = isLive(p.last_active);
+      const share = limitShares(p.user);
+      const hasLimits = (data.plan_limits || []).length > 0;
+      const limBox = hasLimits ? el("div", { class: "lim", title: "Estimated: the account's percentage split by each person's usage since that limit window started" }, [
+        el("div", {}, [el("b", { text: share.five_hour != null ? "≈" + share.five_hour.toFixed(share.five_hour < 10 ? 1 : 0) + "%" : "0%" }), el("span", { text: "of session limit" })]),
+        el("div", {}, [el("b", { text: share.seven_day != null ? "≈" + share.seven_day.toFixed(share.seven_day < 10 ? 1 : 0) + "%" : "0%" }), el("span", { text: "of weekly limit" })]),
+      ]) : null;
       box.append(el("button", { class: "pcard", style: `--c:${c}`, "aria-expanded": String(openUser === p.user),
         onclick: () => { openUser = openUser === p.user ? null : p.user; renderCards(); renderDetail(); if (openUser) $("detail").scrollIntoView({ behavior: "smooth", block: "nearest" }); } }, [
         el("div", { class: "top" }, [
@@ -265,6 +333,7 @@ details.card summary { cursor: pointer; font-weight: 600; font-size: 15px; }
           el("span", { class: "status" + (live ? " live" : ""), text: live ? "Active now" : ago(p.last_active), title: new Date(p.last_active).toLocaleString() }),
         ]),
         el("div", { class: "big" }, [el("b", { text: fmtUSD(p.cost_usd) }), el("span", { text: `${Math.round(100 * p.cost_usd / total)}% of team · last ${days} days` })]),
+        limBox,
         meter("Last 5 hours", "h5"), meter("Last 24 hours", "d1"), meter("Last 7 days", "d7"),
         el("div", { class: "foot" }, [
           el("span", { text: `${p.sessions} sessions · ${fmtTok(totalTok(p))} tokens` }),

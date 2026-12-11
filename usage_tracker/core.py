@@ -83,6 +83,14 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_day ON events(day);
 CREATE INDEX IF NOT EXISTS events_user ON events("user");
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
+CREATE TABLE IF NOT EXISTS limit_readings (
+    account TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    five_hour DOUBLE PRECISION, five_hour_resets TEXT,
+    seven_day DOUBLE PRECISION, seven_day_resets TEXT,
+    reported_by TEXT,
+    PRIMARY KEY (account, fetched_at)
+);
 """
 
 _conn = None
@@ -140,6 +148,19 @@ class DB:
             "INSERT OR IGNORE INTO events (%s) VALUES (%s)" % (names, marks), values)
         self.conn.commit()
         return cur.rowcount
+
+
+    def insert_reading(self, r):
+        cols = ("account", "fetched_at", "five_hour", "five_hour_resets", "seven_day",
+                "seven_day_resets", "reported_by")
+        marks = ", ".join("?" for _ in cols)
+        verb = "INSERT INTO" if self.pg else "INSERT OR IGNORE INTO"
+        tail = " ON CONFLICT (account, fetched_at) DO NOTHING" if self.pg else ""
+        self.conn.execute(self.sql("%s limit_readings (%s) VALUES (%s)%s"
+                                   % (verb, ", ".join(cols), marks, tail)),
+                          tuple(r[c] for c in cols))
+        if not self.pg:
+            self.conn.commit()
 
 
 def db():
@@ -205,7 +226,47 @@ def ingest(body):
         return None
     device = str(body.get("device") or "").strip()[:80]
     rows = [e for e in (clean_event(r, user, now, account, device) for r in events) if e]
-    return {"accepted": db().insert_events(rows), "received": len(events)}
+    reading = clean_limits(body.get("limits"), account, user)
+    if reading:
+        db().insert_reading(reading)
+    return {"accepted": db().insert_events(rows), "received": len(events),
+            "limits": bool(reading)}
+
+
+def parse_time(value):
+    """ISO-8601 text -> aware UTC datetime, or None."""
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def iso(t):
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def clean_limits(raw, account, user):
+    """Plan-limit reading the plugin copied from Claude Code's /usage cache."""
+    if not isinstance(raw, dict):
+        return None
+    fetched = parse_time(raw.get("fetched_at"))
+    if not fetched:
+        return None
+    r = {"account": account, "fetched_at": iso(fetched), "reported_by": user,
+         "five_hour": None, "five_hour_resets": None, "seven_day": None, "seven_day_resets": None}
+    for key in ("five_hour", "seven_day"):
+        v = raw.get(key)
+        if not isinstance(v, dict):
+            continue
+        try:
+            pct = float(v.get("percent"))
+        except (TypeError, ValueError):
+            continue
+        resets = parse_time(v.get("resets_at"))
+        if resets and 0 <= pct <= 1000:
+            r[key], r[key + "_resets"] = round(pct, 2), iso(resets)
+    return r if (r["five_hour"] is not None or r["seven_day"] is not None) else None
 
 
 # ---------------------------------------------------------------- summary
@@ -232,6 +293,43 @@ def accounts():
     return db().rows("SELECT COALESCE(account, '') AS account, COUNT(DISTINCT \"user\") AS people, "
                      "MAX(ts) AS last_active FROM events GROUP BY COALESCE(account, '') "
                      "ORDER BY last_active DESC")
+
+
+LIMIT_SPANS = {"five_hour": timedelta(hours=5), "seven_day": timedelta(days=7)}
+
+
+def plan_limits(d, account_list):
+    """Latest plan-limit reading per account, plus each person's estimated share of it:
+    the account's percentage split by each person's cost since that window started."""
+    now = datetime.now(timezone.utc)
+    out = []
+    for account in account_list:
+        rows = d.rows("SELECT * FROM limit_readings WHERE account = ? "
+                      "ORDER BY fetched_at DESC LIMIT 1", account)
+        if not rows:
+            continue
+        r = rows[0]
+        item = {"account": account, "fetched_at": r["fetched_at"],
+                "reported_by": r["reported_by"], "windows": {}}
+        for key, span in LIMIT_SPANS.items():
+            pct, resets = r[key], parse_time(r[key + "_resets"])
+            if pct is None or not resets:
+                continue
+            start = resets - span
+            expired = now >= resets
+            shares = {}
+            if not expired:
+                costs = d.rows('SELECT "user", SUM(cost_usd) AS c FROM events '
+                               "WHERE COALESCE(account, '') = ? AND ts >= ? GROUP BY \"user\"",
+                               account, start.strftime("%Y-%m-%dT%H:%M:%S"))
+                total = sum(c["c"] or 0 for c in costs)
+                if total > 0:
+                    shares = {c["user"]: round(pct * (c["c"] or 0) / total, 2) for c in costs}
+            item["windows"][key] = {"percent": pct, "resets_at": iso(resets),
+                                    "started_at": iso(start), "expired": expired,
+                                    "shares": shares}
+        out.append(item)
+    return out
 
 
 def summary(days, account=None):
@@ -278,6 +376,8 @@ def summary(days, account=None):
         "windows": windows(d, acct, acct_args),
         "all_users": [r["user"] for r in d.rows(all_users_sql, *acct_args)],
         "accounts": accounts(),
+        "plan_limits": plan_limits(d, [account] if account is not None
+                                   else [a["account"] for a in accounts()]),
     }
 
 

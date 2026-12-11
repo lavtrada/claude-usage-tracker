@@ -53,12 +53,8 @@ def user_name():
     return os.environ.get("USER") or os.environ.get("USERNAME") or socket.gethostname()
 
 
-def account_email():
-    """Email of the Claude account this computer is signed in to (from Claude Code's
-    own settings file). Empty when Claude Code uses an API key instead of a login."""
-    override = setting("account_email")
-    if override:
-        return override.lower()
+def claude_settings():
+    """Claude Code's own settings file (~/.claude.json), or {}."""
     home = os.path.expanduser("~")
     candidates = []
     if os.environ.get("CLAUDE_CONFIG_DIR"):
@@ -67,12 +63,49 @@ def account_email():
     for path in candidates:
         try:
             with open(path, encoding="utf-8") as f:
-                email = ((json.load(f).get("oauthAccount") or {}).get("emailAddress") or "").strip()
-            if email:
-                return email.lower()
-        except (OSError, ValueError, AttributeError):
+                data = json.load(f)
+            if isinstance(data, dict) and data.get("oauthAccount"):
+                return data
+        except (OSError, ValueError):
             continue
-    return ""
+    return {}
+
+
+def plan_limits():
+    """The plan-limit percentages Claude Code last fetched for /usage (5-hour session
+    and weekly), or None. This is Claude Code's internal cache, so read it defensively."""
+    try:
+        data = claude_settings()
+        cache = data.get("cachedUsageUtilization") or {}
+        account_uuid = (data.get("oauthAccount") or {}).get("accountUuid")
+        if cache.get("accountUuid") and account_uuid and cache["accountUuid"] != account_uuid:
+            return None  # cached for a different login
+        util = cache.get("utilization") or {}
+        out = {}
+        for key in ("five_hour", "seven_day"):
+            v = util.get(key) or {}
+            pct = v.get("utilization_precise")
+            if pct is None:
+                pct = v.get("utilization")
+            if isinstance(pct, (int, float)) and v.get("resets_at"):
+                out[key] = {"percent": float(pct), "resets_at": str(v["resets_at"])}
+        fetched = cache.get("fetchedAtMs")
+        if not out or not isinstance(fetched, (int, float)):
+            return None
+        out["fetched_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(fetched / 1000))
+        return out
+    except Exception:
+        return None
+
+
+def account_email():
+    """Email of the Claude account this computer is signed in to (from Claude Code's
+    own settings file). Empty when Claude Code uses an API key instead of a login."""
+    override = setting("account_email")
+    if override:
+        return override.lower()
+    email = ((claude_settings().get("oauthAccount") or {}).get("emailAddress") or "").strip()
+    return email.lower()
 
 
 def share_projects():
@@ -203,15 +236,20 @@ def flush(db, deadline=None):
         return 0, ("no Claude account email found: sign in to Claude Code with /login "
                    "(usage from an API key can't be grouped by email)")
     total = 0
+    first = True
     while True:
         if deadline and time.time() > deadline:
             return total, None
         rows = db.execute("SELECT id, event FROM pending LIMIT ?", (BATCH,)).fetchall()
-        if not rows:
+        if not rows and not first:
+            return total, None
+        limits = plan_limits() if first else None
+        first = False
+        if not rows and not limits:
             return total, None
         try:
             post(url, {"user": user_name(), "account": account,
-                            "device": socket.gethostname(),
+                            "device": socket.gethostname(), "limits": limits,
                             "events": [json.loads(e) for _, e in rows]})
         except urllib.error.HTTPError as e:
             return total, "server answered HTTP %d" % e.code
@@ -261,6 +299,13 @@ def status_mode():
     print("Claude account: %s" % (account_email() or "(none found: using an API key?)"))
     print("Server:         %s" % url)
     print("Project names:  %s" % ("shared" if share_projects() else "hidden"))
+    lim = plan_limits()
+    if lim:
+        print("Plan limits:    session %.0f%%, week %.0f%% (as of %s UTC)" % (
+            lim.get("five_hour", {}).get("percent", 0), lim.get("seven_day", {}).get("percent", 0),
+            lim["fetched_at"].replace("T", " ")[:16]))
+    else:
+        print("Plan limits:    not available yet (run /usage in Claude Code once)")
     print("Replies sent:   %d" % sent)
     print("Waiting to send: %d" % pending)
     err_file = os.path.join(data_dir(), "last_error.txt")
