@@ -1,5 +1,32 @@
+# Usage databases (contain team usage data)
 *.db
 *.db-wal
 *.db-shm
-__pycache__/
+*.sqlite
+*.sqlite3
+
+# Secrets and local settings
 .env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Vercel
+.vercel/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node (Vercel CLI, test tools)
+node_modules/
+
+# Logs and OS / editor files
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
