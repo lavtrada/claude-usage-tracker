@@ -14,6 +14,63 @@ token counts (input, output, cache), time, session id, and the name of the proje
 folder (you can turn that off).
 **What is never sent:** prompts, Claude's replies, code, file contents, file paths.
 
+## Quick start
+
+**Dashboard:** https://claude-usage-tracker.vercel.app
+
+### Install (each person, in a terminal)
+
+```
+claude plugin marketplace add lavtrada/claude-usage-tracker
+claude plugin install usage-tracker@claude-usage-tracker --scope user
+```
+
+Optional, to show your name on the dashboard (otherwise your git `user.name` is used):
+
+```
+echo '{"user_name":"YOUR NAME"}' | claude plugin configure usage-tracker@claude-usage-tracker --values-stdin
+```
+
+Restart Claude Code, then in Claude Code:
+
+```
+/usage-sync      # send your past usage (about the last 30 days)
+/usage-status    # check: "Connection: OK" and "Waiting to send: 0"
+```
+
+### Update to the latest version
+
+```
+claude plugin marketplace update claude-usage-tracker
+claude plugin update usage-tracker@claude-usage-tracker --scope user
+```
+
+Then restart Claude Code.
+
+### Open the dashboard (admin)
+
+1. Go to https://claude-usage-tracker.vercel.app
+2. Enter the **Claude account email** people are signed in with. You'll see one card per person using it.
+3. Enter the **admin key** as the password. The browser remembers it after the first time.
+   The admin finds it with: `grep ADMIN_KEY ~/claude-usage-tracker/.env | cut -d= -f2`
+
+### Uninstall
+
+```
+claude plugin uninstall usage-tracker@claude-usage-tracker --scope user
+```
+
+### Troubleshooting
+
+- **Not on the dashboard?** Run `/usage-status`. If it says no Claude account was found, sign in with `/login`.
+  Usage from an API key can't be grouped by email.
+- **"Waiting to send" stays above 0?** Restart Claude Code. If it continues, run `/usage-status` and check "Last error".
+- **Installed it for one project only?** Run the install command again with `--scope user`, so it counts usage in every folder.
+
+---
+
+# Running your own copy
+
 ## 1. Put the server online (admin, once)
 
 ### Option A: Vercel (recommended)
